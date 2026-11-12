@@ -66,6 +66,12 @@ h1{max-width:10.2em;font-size:clamp(52px,8.5vw,96px);line-height:.9;color:var(--
 .app{min-height:190px;display:grid;align-content:start;gap:11px;padding:24px;border-top:5px solid var(--accent);transition:transform .18s,box-shadow .18s}
 .app:hover,.featured:hover{transform:translateY(-2px);box-shadow:0 10px 30px rgba(23,52,48,.08)}
 .app h3{color:var(--accent);font-size:35px;line-height:.95}
+.app .btn{border-color:var(--accent);background:var(--accent)}
+.app .btn.secondary{background:var(--paper);color:var(--accent)}
+.shelf{align-items:start}
+.shot{display:block;border:1px solid var(--line)}
+.shot img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover}
+.more{width:fit-content;color:var(--accent);font-size:13px;font-weight:700;text-decoration:underline}
 .footer{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:20px clamp(20px,5vw,72px);background:var(--deep);color:rgba(255,255,255,.78);font-size:13px}
 @media(max-width:820px){
   .hero-inner,.shelf{grid-template-columns:1fr}
@@ -108,12 +114,18 @@ h1{max-width:10.2em;font-size:clamp(52px,8.5vw,96px);line-height:.9;color:var(--
     <div class="actions"><a class="btn" href="https://publishnow-app-staging-624964185517.asia-northeast1.run.app/lp.html">Launch app</a><a class="btn secondary" href="https://publishnow-app-staging-624964185517.asia-northeast1.run.app/lp.html">Learn more</a></div>
   </section>
   <section class="tool-list" aria-label="Other tools">
-    <a class="app" style="--accent:var(--easyreply)" href="https://mimilyappdev.github.io/easyreply/en/">
+    <div class="app" style="--accent:var(--easyreply)">
+      <a class="shot" href="https://mimilyappdev.github.io/easyreply/en/"><img src="img/easyreply.png" alt="EasyReply screen" loading="lazy"></a>
       <div class="label">Replies</div><h3>EasyReply</h3><p>Reply templates for freelance creators, from accepting a commission to final delivery.</p>
-    </a>
-    <a class="app" style="--accent:var(--schedulex)" href="https://mimilyappdev.github.io/shimesuke/index_en.html">
+      <a class="more" href="https://mimilyappdev.github.io/easyreply/en/">See how it works →</a>
+      <div class="actions"><a class="btn" href="https://mimilyapptool.gumroad.com/l/easyreply">Buy on Gumroad</a><a class="btn secondary" href="https://mimily7.booth.pm/items/8485831">Buy on BOOTH</a></div>
+    </div>
+    <div class="app" style="--accent:var(--schedulex)">
+      <a class="shot" href="https://mimilyappdev.github.io/shimesuke/index_en.html"><img src="img/schedulex.png" alt="SchedulEX screen" loading="lazy"></a>
       <div class="label">Schedule</div><h3>SchedulEX</h3><p>Sort creative projects by deadline, rough draft, revision, and final delivery.</p>
-    </a>
+      <a class="more" href="https://mimilyappdev.github.io/shimesuke/index_en.html">See how it works →</a>
+      <div class="actions"><a class="btn" href="https://mimilyapptool.gumroad.com/l/schedulex">Buy on Gumroad</a><a class="btn secondary" href="https://mimily7.booth.pm/items/8439241">Buy on BOOTH</a></div>
+    </div>
     <a class="app" style="--accent:var(--minit)" href="https://mimitday.github.io/">
       <div class="label">Mini tools</div><h3>Minitapp</h3><p>Small, single-purpose apps for everyday creative work and tired days.</p>
     </a>
@@ -122,9 +134,9 @@ h1{max-width:10.2em;font-size:clamp(52px,8.5vw,96px);line-height:.9;color:var(--
 <footer class="footer"><span>Mimily Apps Global</span><span>PublishNow / EasyReply / SchedulEX / Minitapp</span></footer>
 <script>
 document.addEventListener('click', function(event) {
-  const link = event.target.closest('a.app, a.btn[href^="http"]');
+  const link = event.target.closest('a.app, a.btn[href^="http"], a.shot, a.more');
   if (!link) return;
-  const name = link.querySelector('h3');
+  const name = (link.closest('.app') || link).querySelector('h3');
   gtag('event', 'portal_app_click', {
     app_name: name ? name.textContent.trim() : link.textContent.trim(),
     link_url: link.href
