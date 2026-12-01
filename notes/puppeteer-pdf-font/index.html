@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Puppeteerで大きな日本語フォントをPDFに確実に埋め込む：黙って別フォントになるのを防ぐ</title>
+<meta name="description" content="8.5MBの日本語フォントをPuppeteerでPDFに埋め込むときの、失敗の見つけ方と確認方法。">
+<style>
+:root{--bg:#fffdfa;--fg:#2e2620;--sub:#6b5d50;--line:#e0d4c5;--code:#f5eee4;--ac:#a55e42}
+@media(prefers-color-scheme:dark){:root{--bg:#1f1b18;--fg:#eee6dc;--sub:#b9aa9a;--line:#463c34;--code:#2b2521;--ac:#e0a083}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font-family:"Yu Gothic UI","Hiragino Sans","Noto Sans JP",sans-serif;line-height:1.85;overflow-wrap:anywhere}
+main{max-width:740px;margin:0 auto;padding:40px 16px 64px}h1{font-size:1.6rem;line-height:1.5}h2{font-size:1.25rem;margin-top:2.4em;padding-bottom:.3em;border-bottom:1px solid var(--line)}h3{font-size:1.05rem;margin-top:1.8em}
+.meta,footer{color:var(--sub);font-size:.88rem}code{background:var(--code);padding:.1em .35em;border-radius:4px;font-family:Consolas,Menlo,monospace;font-size:.9em}
+pre{background:var(--code);border:1px solid var(--line);border-radius:8px;padding:14px;overflow-x:auto;line-height:1.6;overflow-wrap:normal}pre code{padding:0;background:none}
+table{border-collapse:collapse;width:100%}th,td{border:1px solid var(--line);padding:8px 10px;text-align:left}th{background:var(--code)}footer{margin-top:48px;border-top:1px solid var(--line);padding-top:12px}
+</style>
+</head>
+<body>
+<main>
+<article>
+<h1>Puppeteerで大きな日本語フォントをPDFに確実に埋め込む：黙って別フォントになるのを防ぐ</h1>
+<p class="meta">2026年12月</p>
+<h2>この記事でわかること</h2>
+<p>HTMLからPDFを作るとき、指定したフォントの読み込みに失敗しても、PDFの生成自体は成功することがあります。見た目が似た別のフォントに置き換わるため、エラーに気づけません。</p>
+<p>この記事では、8.5MBの日本語フォントを使ったときにつまずいた3つの点と、失敗を見逃さない確認方法を書きます。</p>
+<ol><li>ブラウザで一括base64変換すると <code>RangeError</code> になる</li><li>大きなdata URIを入れると <code>networkidle0</code> を待ち切れない</li><li>Cloud Runのメモリが512MiBでは足りない</li></ol>
+<p>縦書き小説のPDFを作る個人開発のサービスで経験したことです。実装と調査には生成AI（Claude Code）を使い、記事のコードは最小の形にして動作を確かめました。</p>
+<h3>確認した環境</h3>
+<ul><li>Node.js 24.22.3</li><li>Puppeteer 24.43.1（Chrome 148）</li><li>Windows 11（Cloud Runの話は、Linuxコンテナでの運用時の記録）</li><li>8,486,332バイトのTrueTypeフォント</li></ul>
+<h2>構成</h2>
+<pre tabindex="0"><code>ブラウザ（本文のHTMLを作る）
+   ↓ HTMLを送る
+Cloud Run（Node.js + Puppeteer + Chromium）
+   ↓ PDFを返す
+ブラウザ（ダウンロード）</code></pre>
+<p>最初は、ブラウザ側でフォントをbase64にし、<code>@font-face</code> としてHTMLに入れて送っていました。PDFを作るサーバーから開発用のローカルURLは参照できず、フォントをHTMLに含める必要があったためです。</p>
+<h2>つまずき1：一括base64変換の失敗が見えなかった</h2>
+<p>もとのコードを単純にしたものです。</p>
+<pre tabindex="0"><code>let src = `url('${origin}/fonts/book.ttf')`;
+try {
+  const res = await fetch(`${origin}/fonts/book.ttf`);
+  const buf = await res.arrayBuffer();
+  const b64 = btoa(String.fromCharCode(...new Uint8Array(buf))); // ここで失敗
+  src = `url('data:font/ttf;base64,${b64}')`;
+} catch {
+  // 失敗したらURL参照のまま続ける
+}</code></pre>
+<p><code>...</code> で約850万個の要素を関数の引数に展開するため、次のエラーになります。</p>
+<pre tabindex="0"><code>RangeError: Maximum call stack size exceeded</code></pre>
+<p>ところが、<code>catch</code> で処理を続けていたので画面には何も出ません。フォントは読み込まれず、CSSの次の候補で描画されたPDFが正常に返ってきます。</p>
+<p>変換だけが目的なら、分割すれば通ります。</p>
+<pre tabindex="0"><code>let s = '';
+for (let i = 0; i &lt; bytes.length; i += 0x8000) {
+  s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+}
+const b64 = btoa(s);</code></pre>
+<p>ただし、base64にすると約11.3MBになり、PDFを作るたびに利用者の通信が増えます。そこで、ブラウザでの変換はやめ、フォントをサーバーのコンテナに同梱しました。ブラウザからは「どのフォントを使うか」だけを送ります。</p>
+<p>フォントを同梱するときは、サーバーへの同梱やPDFへの埋め込みが許可されているか、ライセンスを確認してください。今回のフォントはSIL Open Font Licenseで、ライセンス文も一緒に置きました。</p>
+<h2>つまずき2：networkidle0 が終わらない</h2>
+<p>サーバー側で <code>@font-face</code> を差し込むと、今度はHTMLの読み込みがタイムアウトしました。</p>
+<pre tabindex="0"><code>TimeoutError: Navigation timeout of 30000 ms exceeded</code></pre>
+<p>同じHTMLで待ち方だけを変えた結果です（各1回の測定）。</p>
+<table><thead><tr><th><code>waitUntil</code></th><th>結果</th></tr></thead><tbody><tr><td><code>networkidle0</code></td><td>30秒でタイムアウト</td></tr><tr><td><code>domcontentloaded</code> ＋ <code>document.fonts.ready</code></td><td>PDF生成まで約2秒</td></tr></tbody></table>
+<p>なぜ <code>networkidle0</code> が終わらないのか、内部の原因までは調べていません。ここでは、待つ対象を「通信が止まること」から「フォントの読み込みが終わること」に変えました。</p>
+<h2>直したコード：読み込めなければPDFを作らない</h2>
+<pre tabindex="0"><code>import fs from 'node:fs';
+import puppeteer from 'puppeteer';
+
+const FONT = fs.readFileSync('./fonts/book.ttf').toString('base64');
+
+export async function makePdf(bodyHtml) {
+  const browser = await puppeteer.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    const html = `&lt;!doctype html&gt;&lt;html&gt;&lt;head&gt;&lt;meta charset="utf-8"&gt;&lt;style&gt;
+      @font-face {
+        font-family: 'BookFont';
+        src: url(data:font/ttf;base64,${FONT}) format('truetype');
+      }
+      body { font-family: 'BookFont', serif; writing-mode: vertical-rl; }
+    &lt;/style&gt;&lt;/head&gt;&lt;body&gt;${bodyHtml}&lt;/body&gt;&lt;/html&gt;`;
+
+    await page.setContent(html, { waitUntil: 'domcontentloaded', timeout: 30000 });
+
+    const loaded = await page.evaluate(async () =&gt; {
+      await document.fonts.ready;
+      return [...document.fonts].some(
+        (f) =&gt; f.family.replace(/["']/g, '') === 'BookFont' &amp;&amp; f.status === 'loaded',
+      );
+    });
+    if (!loaded) throw new Error('BookFont を読み込めなかったため、PDFを作りません');
+
+    return await page.pdf({ width: '105mm', height: '148mm' });
+  } finally {
+    await browser.close();
+  }
+}</code></pre>
+<p>大事なのは <code>document.fonts.ready</code> を待つだけで終わらせないことです。存在しないURLを指定したフォントで試すと、<code>ready</code> は解決しましたが、フォントの <code>status</code> は <code>error</code> でした。「待ち終わった」と「読み込めた」は別なので、<code>status</code> が <code>loaded</code> かを確かめます。</p>
+<p>この例では、本文に <code>BookFont</code> を使う文字があることが前提です。利用者が入力したHTMLをサーバーで開く場合は、外部への通信やスクリプトの制限も別に必要です。</p>
+<h2>確認：できあがったPDFの中を見る</h2>
+<p>画面で似て見えるだけでは、埋め込まれたとは言えません。PDFに入っているフォントを調べます。</p>
+<pre tabindex="0"><code>import pymupdf
+
+doc = pymupdf.open("out.pdf")
+for font in doc[0].get_fonts(full=True):
+    print(font[3], font[2], font[1])  # 名前、種類、拡張子</code></pre>
+<p>直したあとのPDFでは、<code>AAAAAA+フォント名 Type0 ttf</code> のように、指定したフォントが出ました。読み込みに失敗させたPDFでは、その名前が出ません。<code>AAAAAA+</code> は、使った文字だけを埋め込んだ（サブセット化した）ときに付く印です。</p>
+<p>埋め込まれていても、本文に使われているとは限りません。文字ごとのフォント名も確認できます。</p>
+<pre tabindex="0"><code>for block in doc[0].get_text("dict")["blocks"]:
+    for line in block.get("lines", []):
+        for span in line["spans"]:
+            print(span["font"])</code></pre>
+<h2>つまずき3：Cloud Runのメモリ</h2>
+<p>フォントを同梱した版を本番とは別のサービスで試すと、512MiBではメモリ超過でPDF生成に失敗しました。1GiBに上げると成功しています。ピーク時の正確な使用量は測っていないので、必要な値は手元の原稿とフォントで確かめてください。</p>
+<h2>本番への反映：先に確かめてから切り替える</h2>
+<p>いきなり全員に新しい版を使ってもらわず、次の順番にしました。</p>
+<ol><li>別のCloud Runサービスで、標準フォントと追加フォントの両方を試す</li><li>本番のサービスに、トラフィックを流さずタグ付きで配置する</li><li>タグ付きURLで、もう一度両方を試す</li><li>成功したら、トラフィックを100%切り替える</li><li>前のリビジョンは消さず、すぐ戻せるようにする</li><li>実機（iPadのSafari）で作ったPDFの中身を確認する</li></ol>
+<pre tabindex="0"><code># SERVICE は自分のサービス名
+gcloud run deploy SERVICE --source . --no-traffic --tag font-check
+# タグ付きURLで確認したあと
+gcloud run services update-traffic SERVICE --to-latest</code></pre>
+<p>コマンドは説明用の例です。リージョンやプロジェクトの指定は環境に合わせてください。</p>
+<h2>まとめ</h2>
+<ul><li><code>catch</code> で処理を続けるなら、その先の結果が「成功」と呼べるかも決めておく</li><li><code>document.fonts.ready</code> のあとに、<code>status</code> が <code>loaded</code> かを確かめる</li><li>フォントが読み込めないときは、代わりのフォントで続けず、PDFを作らない</li><li>HTTP 200やファイルの有無ではなく、PDFの中のフォントを確認する</li></ul>
+<p>変換方法よりも、黙って代わりのフォントを使わない作りにしたことが要点です。失敗が見えれば、間違ったPDFを渡す前に止められます。</p>
+</article>
+<footer>mimitday</footer>
+</main>
+</body>
+</html>
